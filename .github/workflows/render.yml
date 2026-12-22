@@ -1,0 +1,50 @@
+name: render
+# Public render runner (free, 4 vCPU). All scripts, specs and results live in the PRIVATE repo Pscorer27/faceless-pipeline:
+# this workflow checks it out with PRIVATE_REPO_TOKEN, renders requests/gharender/*.json, and puts the videos in the
+# private repo's release 'review' and the small results in its renders/<slug>/. Nothing from the videos is stored here.
+on:
+  schedule: [{cron: "*/15 * * * *"}]   # look for new render requests every 15 minutes
+  workflow_dispatch:
+concurrency: {group: render-plan, cancel-in-progress: false}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: {specs: "${{ steps.s.outputs.specs }}"}
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - id: s
+        working-directory: p
+        run: |
+          shopt -s nullglob; f=(requests/gharender/*.json)
+          if [ ${#f[@]} -eq 0 ]; then echo "specs=[]" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "specs=$(python3 -c "import json,glob; print(json.dumps([x for f in glob.glob('requests/gharender/*.json') for x in json.load(open(f))['specs']]))")" >> "$GITHUB_OUTPUT"
+          git config user.name "pipeline-bot"; git config user.email "pipeline-bot@users.noreply.github.com"
+          git rm -q requests/gharender/*.json && git commit -qm "render started on public runner [skip ci]" && git push -q
+  render:
+    needs: plan
+    if: needs.plan.outputs.specs != '[]'
+    strategy: {fail-fast: false, max-parallel: 4, matrix: {spec: "${{ fromJson(needs.plan.outputs.specs) }}"}}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg espeak-ng libcairo2 fontconfig > /dev/null
+          pip install -q torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q "transformers<5" "kokoro>=0.9.4" soundfile cairocffi pillow numpy requests
+      - name: Render (no upload)
+        working-directory: p
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          HF_HUB_DISABLE_XET: "1"
+          SPEC: ${{ matrix.spec }}
+        run: bash .github/render_one.sh
+      - name: Save results to the private repo
+        working-directory: p
+        env: {GH_TOKEN: "${{ secrets.PRIVATE_REPO_TOKEN }}"}
+        run: bash .github/save_one.sh
