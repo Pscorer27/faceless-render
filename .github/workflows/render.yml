@@ -5,10 +5,10 @@ name: render
 on:
   schedule: [{cron: "*/15 * * * *"}]   # look for new render requests every 15 minutes
   workflow_dispatch:
-concurrency: {group: render-plan, cancel-in-progress: false}
 jobs:
   plan:
     runs-on: ubuntu-latest
+    concurrency: {group: render-plan, cancel-in-progress: false}   # only the request pick-up is one-at-a-time
     outputs: {specs: "${{ steps.s.outputs.specs }}"}
     steps:
       - uses: actions/checkout@v4
