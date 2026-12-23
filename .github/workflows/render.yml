@@ -41,6 +41,8 @@ jobs:
         working-directory: p
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
           HF_HUB_DISABLE_XET: "1"
           SPEC: ${{ matrix.spec }}
         run: bash .github/render_one.sh
@@ -62,6 +64,8 @@ jobs:
         working-directory: p
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
           shopt -s nullglob; f=(requests/*.json); [ ${#f[@]} -eq 0 ] && { echo "no research requests"; exit 0; }
