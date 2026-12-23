@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4
-        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - uses: actions/checkout@v4   # full history (file contents on demand) so the check can tell old errors from new
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p, fetch-depth: 0, filter: "blob:none"}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q requests
