@@ -1,0 +1,40 @@
+name: footagetest
+# Manual test of pipeline/footage.py: finds clips for a spec and saves a frame sheet (one frame per clip) + log.
+on:
+  workflow_dispatch:
+    inputs:
+      specs: {description: "space-separated spec paths", required: true, default: "specs/space-science/voyager.json specs/untold-history/pompeii.json"}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: sudo apt-get install -y -qq ffmpeg > /dev/null && pip install -q requests
+      - name: Find footage
+        working-directory: p
+        env: {SPECS: "${{ inputs.specs }}"}
+        run: |
+          for sp in $SPECS; do
+            slug=$(basename $sp .json); mkdir -p w/$slug renders/$slug
+            cat=""; case "$sp" in *space-science*) cat=28;; esac
+            YT_CATEGORY=$cat python pipeline/footage.py $sp w/$slug > renders/$slug/${slug}_footagetest.txt 2>&1 || true
+            grep -E "^(clip|FOOTAGE)" renders/$slug/${slug}_footagetest.txt | cut -c1-120
+            ls w/$slug/clips/*.mp4 >/dev/null 2>&1 || continue
+            for f in w/$slug/clips/clip_*.mp4; do ffmpeg -v error -y -ss 1.5 -i $f -frames:v 1 -vf "scale=384:216,drawtext=text='$(basename $f .mp4)':x=8:y=8:fontsize=20:fontcolor=yellow:box=1:boxcolor=black" ${f%.mp4}.jpg; done
+            n=$(ls w/$slug/clips/clip_*.jpg | wc -l); cols=4; rows=$(( (n + cols - 1) / cols ))
+            ffmpeg -v error -y -pattern_type glob -i "w/$slug/clips/clip_*.jpg" -vf "tile=${cols}x${rows}" -frames:v 1 renders/$slug/${slug}_footagetest.jpg
+            cp w/$slug/clips/credits.json renders/$slug/${slug}_footagetest_credits.json
+          done
+      - name: Save
+        if: always()
+        working-directory: p
+        run: |
+          git config user.name "pipeline-bot"; git config user.email "pipeline-bot@users.noreply.github.com"
+          git add renders/*/*_footagetest* 2>/dev/null || true
+          git diff --cached --quiet || git commit -qm "footage test [skip ci]"
+          git reset -q --hard HEAD
+          for t in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 10; done || true
