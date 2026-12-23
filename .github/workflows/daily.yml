@@ -5,6 +5,7 @@ name: daily
 #  2. check: confirms yesterday's videos went public, looks for failed uploads, gaps in the schedule, failed
 #     research and render errors; writes reports/morning/<date>.md. Problems open an issue in the private repo,
 #     which GitHub emails to the owner.
+#  3. Mondays: lane report (views per topic lane per channel) in reports/lanes/<date>.md.
 # Logs here are public, so the scripts print only counts; details stay in the private repo.
 on:
   schedule:
@@ -37,12 +38,19 @@ jobs:
           UPLOAD_POST_KEY: ${{ secrets.UPLOAD_POST_KEY }}
         run: |
           set +e; python pipeline/morning_check.py; echo "code=$?" >> "$GITHUB_OUTPUT"
+      - name: Lane report (Mondays, and manual runs)
+        if: always()
+        working-directory: p
+        continue-on-error: true
+        env: {YOUTUBE_API_KEY: "${{ secrets.YOUTUBE_API_KEY }}"}
+        run: |
+          if [ "$(date -u +%u)" = "1" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then python pipeline/lane_report.py; fi
       - name: Save ledger and report to the private repo
         if: always()
         working-directory: p
         run: |
           git config user.name "pipeline-bot"; git config user.email "pipeline-bot@users.noreply.github.com"
-          git add -A ledger reports/morning 2>/dev/null || true
+          git add -A ledger reports/morning reports/lanes 2>/dev/null || true
           git diff --cached --quiet || git commit -qm "daily: uploads + morning check [skip ci]"
           for t in 1 2 3 4 5; do git pull --rebase -q && git push -q && break; sleep 10; done || true
       - name: Open an issue in the private repo (GitHub emails it)
