@@ -1,0 +1,68 @@
+name: daily
+# Every morning, with no chat needed:
+#  1. upload: uploads ONLY videos listed in the private repo's approved.json (written after the user approves in chat),
+#     private + scheduled, and records each piece in ledger/uploads.csv. Retries failed pieces (max 3 tries).
+#  2. check: confirms yesterday's videos went public, looks for failed uploads, gaps in the schedule, failed
+#     research and render errors; writes reports/morning/<date>.md. Problems open an issue in the private repo,
+#     which GitHub emails to the owner.
+# Logs here are public, so the scripts print only counts; details stay in the private repo.
+on:
+  schedule:
+    - cron: "12 8 * * *"   # 08:12 UTC = 3:12 AM New York, just after YouTube's daily upload limit resets
+  workflow_dispatch:
+concurrency: {group: daily, cancel-in-progress: false}
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q requests
+      - name: Upload approved videos
+        id: up
+        working-directory: p
+        continue-on-error: true
+        env:
+          UPLOAD_POST_KEY: ${{ secrets.UPLOAD_POST_KEY }}
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: python pipeline/upload_queue.py
+      - name: Morning check
+        id: chk
+        working-directory: p
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          UPLOAD_POST_KEY: ${{ secrets.UPLOAD_POST_KEY }}
+        run: |
+          set +e; python pipeline/morning_check.py; echo "code=$?" >> "$GITHUB_OUTPUT"
+      - name: Save ledger and report to the private repo
+        if: always()
+        working-directory: p
+        run: |
+          git config user.name "pipeline-bot"; git config user.email "pipeline-bot@users.noreply.github.com"
+          git add -A ledger reports/morning 2>/dev/null || true
+          git diff --cached --quiet || git commit -qm "daily: uploads + morning check [skip ci]"
+          for t in 1 2 3 4 5; do git pull --rebase -q && git push -q && break; sleep 10; done || true
+      - name: Open an issue in the private repo (GitHub emails it)
+        if: steps.chk.outputs.code == '1'
+        working-directory: p
+        env: {GH_TOKEN: "${{ secrets.PRIVATE_REPO_TOKEN }}"}
+        run: |
+          python - <<'PY'
+          import datetime as dt, json, os, urllib.request, urllib.error
+          day = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+          body = open(f"reports/morning/{day}.md").read() + "\n\nAsk Claude to look at this in your next session."
+          H = {"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"}
+          api = "https://api.github.com/repos/Pscorer27/faceless-pipeline/issues"
+          try:
+              q = json.loads(urllib.request.urlopen(urllib.request.Request(api + "?state=open&per_page=50", headers=H)).read())
+              if any(i["title"] == f"Morning check {day}" for i in q):
+                  raise SystemExit(0)
+              urllib.request.urlopen(urllib.request.Request(api, data=json.dumps({"title": f"Morning check {day}", "body": body}).encode(),
+                                                            headers=H, method="POST"))
+              print("issue opened")
+          except urllib.error.HTTPError as e:
+              print(f"could not open an issue (HTTP {e.code}): the token needs Issues read/write; the report is in the private repo")
+          PY
