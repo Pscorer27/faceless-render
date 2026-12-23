@@ -13,7 +13,7 @@ jobs:
         with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: sudo apt-get install -y -qq ffmpeg > /dev/null && pip install -q requests
+      - run: sudo apt-get install -y -qq ffmpeg > /dev/null && pip install -q requests opencv-python-headless pillow
       - name: Find footage
         working-directory: p
         env: {SPECS: "${{ inputs.specs }}"}
