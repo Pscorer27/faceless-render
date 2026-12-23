@@ -1,0 +1,40 @@
+name: reviewtest
+# Manual test of the BACKUP video reviewer (Groq), with Gemini switched off, on an already-rendered video.
+on:
+  workflow_dispatch:
+    inputs:
+      slug: {description: "rendered video slug (spec in specs/<channel>/<slug>.json)", required: true, default: "hubble"}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: sudo apt-get install -y -qq ffmpeg > /dev/null && pip install -q pillow requests
+      - name: Review with Groq only
+        working-directory: p
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          SLUG: ${{ inputs.slug }}
+        run: |
+          python - <<'PY'
+          import os, sys; sys.path.insert(0, "pipeline"); from upload_queue import fetch
+          s = os.environ["SLUG"]; os.makedirs("dl", exist_ok=True)
+          for n in [f"{s}.mp4", f"{s}_short1.mp4", f"{s}_short2.mp4", f"{s}_thumb.jpg"]:
+              print(n, fetch(n, f"dl/{n}"))
+          PY
+          spec=$(ls specs/*/$SLUG.json | head -1)
+          python -c "import json,glob,os;s=os.environ['SLUG'];json.dump([f for f in [f'dl/{s}_short1.mp4',f'dl/{s}_short2.mp4'] if os.path.exists(f)],open('dl/shorts.json','w'))"
+          mkdir -p renders/$SLUG
+          GEMINI_API_KEY= python pipeline/review.py "$spec" dl/$SLUG.mp4 renders/$SLUG/$SLUG.srt dl/${SLUG}_thumb.jpg dl/shorts.json renders/$SLUG/${SLUG}_groqtest 2>&1 | grep -E "^(REVIEW|GROQ)" | cut -c1-200
+      - name: Save result to the private repo
+        if: always()
+        working-directory: p
+        run: |
+          git config user.name "pipeline-bot"; git config user.email "pipeline-bot@users.noreply.github.com"
+          git add renders/*/*_groqtest.* 2>/dev/null; git diff --cached --quiet || git commit -qm "backup reviewer test [skip ci]"
+          for t in 1 2 3; do git pull --rebase -q && git push -q && break; sleep 10; done || true
