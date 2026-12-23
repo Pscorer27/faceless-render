@@ -12,6 +12,7 @@ on:
     - cron: "12 8 * * *"   # 08:12 UTC = 3:12 AM New York, just after YouTube's daily upload limit resets
   workflow_dispatch:
 concurrency: {group: daily, cancel-in-progress: false}
+env: {PYTHONDONTWRITEBYTECODE: "1"}
 jobs:
   daily:
     runs-on: ubuntu-latest
@@ -52,6 +53,7 @@ jobs:
           git config user.name "pipeline-bot"; git config user.email "pipeline-bot@users.noreply.github.com"
           git add -A ledger reports/morning reports/lanes 2>/dev/null || true
           git diff --cached --quiet || git commit -qm "daily: uploads + morning check [skip ci]"
+          git reset -q --hard HEAD   # drop any other changed files (cache files) so the rebase can run
           for t in 1 2 3 4 5; do git pull --rebase -q && git push -q && break; sleep 10; done || true
       - name: Open an issue in the private repo (GitHub emails it)
         if: steps.chk.outputs.code == '1'
