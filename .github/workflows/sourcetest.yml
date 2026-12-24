@@ -1,0 +1,35 @@
+name: sourcetest
+# Manual: try the extra photo sources (Library of Congress, Smithsonian, Openverse) on a few queries. Prints counts and
+# titles/licences only (never keys).
+on:
+  workflow_dispatch:
+    inputs:
+      queries: {description: "queries separated by |", required: true, default: "Chernobyl nuclear power plant|Hindenburg airship|Theranos Elizabeth Holmes|Operation Mincemeat|Apollo 11 launch"}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q pillow numpy
+      - name: Search
+        working-directory: p/pipeline
+        env:
+          Q: ${{ inputs.queries }}
+          SMITHSONIAN_API_KEY: ${{ secrets.SMITHSONIAN_API_KEY }}
+          OPENVERSE_CLIENT_ID: ${{ secrets.OPENVERSE_CLIENT_ID }}
+          OPENVERSE_CLIENT_SECRET: ${{ secrets.OPENVERSE_CLIENT_SECRET }}
+        run: |
+          python - <<'PY'
+          import os, images as I
+          print("keys present:", {k: bool(os.environ.get(k)) for k in ("SMITHSONIAN_API_KEY", "OPENVERSE_CLIENT_ID", "OPENVERSE_CLIENT_SECRET")})
+          print("openverse token:", bool(I._ov_token()))
+          for q in os.environ["Q"].split("|"):
+              for fn in (I.search, I.loc_search, I.si_search, I.ov_search):
+                  try: r = fn(q)
+                  except Exception as e: print(q, fn.__name__, "ERROR", str(e)[:150]); continue
+                  print(f"{q[:30]:30} {fn.__name__:11} {len(r):3}", " | ".join(f"{c['title'][:45]} ({c['license'][:18]})" for c in r[:3]))
+          PY
