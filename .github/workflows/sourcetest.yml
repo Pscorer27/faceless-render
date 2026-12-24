@@ -27,6 +27,14 @@ jobs:
           import os, images as I
           print("keys present:", {k: bool(os.environ.get(k)) for k in ("SMITHSONIAN_API_KEY", "OPENVERSE_CLIENT_ID", "OPENVERSE_CLIENT_SECRET")})
           print("openverse token:", bool(I._ov_token()))
+          import json, urllib.parse
+          d = json.loads(I.get("https://www.loc.gov/photos/?" + urllib.parse.urlencode({"q": "Hindenburg", "fo": "json", "c": 5})))
+          print("LOC top keys:", list(d.keys())[:20]); rs = d.get("results", [])
+          print("LOC results:", len(rs))
+          for r in rs[:3]:
+              print("LOC item keys:", sorted(r.keys()))
+              print("LOC rights fields:", {k: str(r.get(k))[:160] for k in r if "right" in k.lower() or "access" in k.lower() or "restrict" in k.lower()})
+              print("LOC image_url:", str(r.get("image_url"))[:300])
           for q in os.environ["Q"].split("|"):
               for fn in (I.search, I.loc_search, I.si_search, I.ov_search):
                   try: r = fn(q)
