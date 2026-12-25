@@ -21,12 +21,15 @@ jobs:
                   parts += [{"text": f"PICTURE {k + 1}"}, {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(open(p, "rb").read()).decode()}}]
               body = json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0}}).encode()
               t = time.time()
-              try:
+              for attempt in range(4):
+               try:
                   r = urllib.request.urlopen(urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                       data=body, headers={"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]}), timeout=180)
                   d = json.loads(r.read()); txt = "".join(x.get("text", "") for x in d["candidates"][0]["content"]["parts"] if not x.get("thought"))
-                  print(f"== {model} OK in {time.time() - t:.0f}s:", txt.strip()[-600:])
-              except urllib.error.HTTPError as e:
-                  print(f"== {model} HTTP {e.code}:", e.read()[:400].decode("utf-8", "replace"))
+                  print(f"== {model} OK in {time.time() - t:.0f}s:", txt.strip()[-600:]); break
+               except urllib.error.HTTPError as e:
+                  print(f"== {model} try {attempt + 1} HTTP {e.code}:", e.read()[:300].decode("utf-8", "replace").replace(chr(10), " "))
+                  if e.code != 503: break
+                  time.sleep(30)
           print("pictures:", pics)
           PY
