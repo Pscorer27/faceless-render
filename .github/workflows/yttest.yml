@@ -1,0 +1,24 @@
+name: yttest
+# Test: can a GitHub runner fetch a section of a YouTube video (for authorized clipping campaigns)?
+on:
+  workflow_dispatch:
+    inputs:
+      url: {description: "YouTube URL", required: true, default: "https://www.youtube.com/watch?v=Kyv61l2vF6M"}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get install -y -qq ffmpeg > /dev/null; pip install -q -U "yt-dlp[default]"
+      - name: Metadata, heatmap, 30-second section
+        env: {URL: "${{ inputs.url }}"}
+        run: |
+          yt-dlp --version
+          yt-dlp -J --skip-download "$URL" > meta.json 2> err.txt; echo "meta exit $?"; tail -5 err.txt
+          python3 -c "
+          import json; d=json.load(open('meta.json')) if open('meta.json').read().strip() else {}
+          print('title:', d.get('title')); print('duration:', d.get('duration')); print('heatmap points:', len(d.get('heatmap') or []))
+          hm=sorted(d.get('heatmap') or [], key=lambda x:-x.get('value',0))[:5]; print('most replayed:', [(int(h['start_time']), round(h['value'],2)) for h in hm])
+          print('formats:', len(d.get('formats') or []))" || true
+          yt-dlp -f "bv*[height<=1080]+ba/b" --download-sections "*600-630" -o sec.mp4 "$URL" 2> err2.txt; echo "section exit $?"; tail -5 err2.txt
+          ls -la sec.mp4 2>/dev/null && ffprobe -v error -show_entries stream=codec_name,width,height:format=duration -of compact sec.mp4
