@@ -1,0 +1,29 @@
+name: groqvisiontest
+# Manual test of the backup picture judge (pipeline/groqvision.py) used when Gemini's daily quota is spent.
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q pillow
+      - name: Judge two pictures against a Chernobyl sentence
+        working-directory: p
+        env: {GROQ_API_KEY: "${{ secrets.GROQ_API_KEY }}"}
+        run: |
+          python - <<'PY'
+          import sys, time; sys.path.insert(0, "pipeline"); import groqvision
+          rules = "You check pictures for a documentary about the 1986 Chernobyl disaster. KEEP pictures of the actual place, people, machines or events narrated. DROP unrelated pictures (sports, beaches, other countries, symbols, video games)."
+          good = open("pipeline/data/planets/earth.jpg", "rb").read() if False else None
+          import glob
+          pics = sorted(glob.glob("renders/chernobyl/chernobyl_thumb.jpg")) + sorted(glob.glob("renders/*/*_thumb.jpg"))[:6]
+          entries = [{"id": p, "text": 'Narration: "At 1:23 a.m. reactor four at the Chernobyl plant exploded."', "images": [open(p, "rb").read()]} for p in pics[:4]]
+          t = time.time(); r = groqvision.judge(rules, entries, 10)
+          for k, v in r.items(): print(k, v)
+          print(f"judged {len(r)} of {len(entries)} in {time.time() - t:.0f}s")
+          sys.exit(0 if r else 1)
+          PY
