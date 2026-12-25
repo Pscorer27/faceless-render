@@ -1,0 +1,32 @@
+name: gemmatest
+# Manual test: do Gemma 4 models answer image questions on our free Gemini key while Gemini's own daily quota is spent?
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - name: Ask Gemma 4 about 4 thumbnails
+        working-directory: p
+        env: {GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}"}
+        run: |
+          python3 - <<'PY'
+          import base64, glob, json, os, time, urllib.request, urllib.error
+          pics = ["renders/chernobyl/chernobyl_thumb.jpg"] + sorted(glob.glob("renders/*/*_thumb.jpg"))[:3]
+          for model in ["gemma-4-31b-it", "gemma-4-26b-a4b-it", "gemini-3.1-flash-lite"]:
+              parts = [{"text": 'Documentary about the 1986 Chernobyl disaster. For each picture say keep (shows Chernobyl or the plant) or drop. Return JSON {"pictures":[{"n":1,"keep":true,"reason":"..."}]}'}]
+              for k, p in enumerate(pics):
+                  parts += [{"text": f"PICTURE {k + 1}"}, {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(open(p, "rb").read()).decode()}}]
+              body = json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0}}).encode()
+              t = time.time()
+              try:
+                  r = urllib.request.urlopen(urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                      data=body, headers={"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]}), timeout=180)
+                  d = json.loads(r.read()); txt = "".join(x.get("text", "") for x in d["candidates"][0]["content"]["parts"] if not x.get("thought"))
+                  print(f"== {model} OK in {time.time() - t:.0f}s:", txt.strip()[-600:])
+              except urllib.error.HTTPError as e:
+                  print(f"== {model} HTTP {e.code}:", e.read()[:400].decode("utf-8", "replace"))
+          print("pictures:", pics)
+          PY
