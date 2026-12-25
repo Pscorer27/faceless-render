@@ -14,7 +14,7 @@ jobs:
         env: {URL: "${{ inputs.url }}"}
         run: |
           yt-dlp --version
-          yt-dlp -J --skip-download "$URL" > meta.json 2> err.txt; echo "meta exit $?"; tail -5 err.txt
+          set +e; yt-dlp -J --skip-download "$URL" > meta.json 2> err.txt; echo "meta exit $?"; tail -5 err.txt
           python3 -c "
           import json; d=json.load(open('meta.json')) if open('meta.json').read().strip() else {}
           print('title:', d.get('title')); print('duration:', d.get('duration')); print('heatmap points:', len(d.get('heatmap') or []))
