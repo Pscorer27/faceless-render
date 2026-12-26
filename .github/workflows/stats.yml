@@ -1,0 +1,26 @@
+name: stats
+# Channel stats snapshot (public numbers only): subscribers, views, likes, comments per video for all 4 channels.
+# Writes reports/stats/<date>.json + .md in the private repo. Manual, and every Monday morning.
+on:
+  schedule:
+    - cron: "41 9 * * 1"
+  workflow_dispatch:
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q requests
+      - name: Snapshot
+        working-directory: p
+        env: {YOUTUBE_API_KEY: "${{ secrets.YOUTUBE_API_KEY }}"}
+        run: python pipeline/stats_report.py | sed -E 's/\{.*\}/(counts saved in the private repo)/'
+      - name: Save to the private repo
+        working-directory: p
+        run: |
+          git config user.name "pipeline-bot"; git config user.email "pipeline-bot@users.noreply.github.com"
+          git add reports/stats && git commit -qm "stats snapshot [skip ci]" && for t in 1 2 3 4 5; do git pull --rebase -q && git push -q && break; sleep 10; done || true
