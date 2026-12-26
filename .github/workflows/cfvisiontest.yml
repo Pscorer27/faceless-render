@@ -1,0 +1,37 @@
+name: cfvisiontest
+# Manual test of the Cloudflare Workers AI backup judge (pipeline/cfvision.py): lists vision models, judges 4 pictures,
+# reports time and whether the free daily allowance answered.
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q pillow
+      - name: Secrets present?
+        env: {CF_ACCOUNT_ID: "${{ secrets.CF_ACCOUNT_ID }}", CF_API_TOKEN: "${{ secrets.CF_API_TOKEN }}"}
+        run: |
+          [ -n "$CF_ACCOUNT_ID" ] && echo "CF_ACCOUNT_ID set (${#CF_ACCOUNT_ID} chars)" || echo "CF_ACCOUNT_ID MISSING"
+          [ -n "$CF_API_TOKEN" ] && echo "CF_API_TOKEN set" || echo "CF_API_TOKEN MISSING"
+      - name: Judge four pictures against a Chernobyl sentence
+        working-directory: p
+        env: {CF_ACCOUNT_ID: "${{ secrets.CF_ACCOUNT_ID }}", CF_API_TOKEN: "${{ secrets.CF_API_TOKEN }}"}
+        run: |
+          python - <<'PY'
+          import glob, sys, time; sys.path.insert(0, "pipeline"); import cfvision
+          acct, tok = cfvision._creds()
+          if not acct: sys.exit("secrets missing")
+          print("models:", cfvision.models(acct, tok)[:6])
+          rules = ("You check pictures for a documentary about the 1986 Chernobyl disaster. KEEP pictures of the actual place, "
+                   "people, machines or events narrated. DROP unrelated pictures (sports, beaches, other countries, symbols, video games).")
+          pics = sorted(glob.glob("renders/chernobyl/chernobyl_thumb.jpg")) + [p for p in sorted(glob.glob("renders/*/*_thumb.jpg")) if "chernobyl" not in p][:3]
+          entries = [{"id": p, "text": 'Narration: "At 1:23 a.m. reactor four at the Chernobyl plant exploded."', "images": [open(p, "rb").read()]} for p in pics]
+          t = time.time(); r = cfvision.judge(rules, entries, 8)
+          for k, v in r.items(): print(k, v)
+          print(f"judged {len(r)} of {len(entries)} in {time.time() - t:.0f}s; spent={cfvision.STATE['spent']}")
+          sys.exit(0 if len(r) == len(entries) else 1)
+          PY
