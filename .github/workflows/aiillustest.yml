@@ -33,7 +33,7 @@ jobs:
           for name, i, said, p, ch in jobs:
               full = p + ". " + aiillus.SUFFIX.format(pal=aiillus.STYLE[ch])
               print(f"\n{name} line {i}: {said}\n  prompt: {p}")
-              for m in aiillus.IMG_MODELS[:2]:
+              for m in aiillus.IMG_MODELS:
                   t = time.time()
                   try:
                       aiillus.to_wide_jpeg(aiillus.gen(acct, tok, m, full, 7), f"out/{name}_{i}_{m.split('/')[-1]}.jpg")
