@@ -1,0 +1,34 @@
+name: clipwatch
+# Clipping lane, unattended (Dec 27): watch campaign creators' channels -> ask the laptop for "most replayed" data ->
+# pick moments -> laptop cuts sections -> make 9:16 clips -> release "clips" + clipping/clips/index.json for review.
+# Nothing is posted here. See clipping/pipeline.py in the private repo.
+on:
+  schedule: [{cron: "23 */2 * * *"}]
+  workflow_dispatch:
+concurrency: {group: clipwatch, cancel-in-progress: false}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null && pip install -q opencv-python-headless numpy
+      - name: Watch, pick, make
+        working-directory: p
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+        run: python3 clipping/pipeline.py all
+      - name: Save state
+        if: always()
+        working-directory: p
+        run: |
+          git config user.name render-bot; git config user.email render-bot@users.noreply.github.com
+          git add clipping/state clipping/clips clipping/fetch/queue 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -qm "clipwatch $(date -u +%FT%H:%MZ) [skip ci]"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
