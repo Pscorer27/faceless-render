@@ -12,24 +12,52 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q pillow
-      - name: Run aiillus.main on a fake work dir (Ponzi, 26 photos on 17 lines like the real render)
+      - name: Test free image sources that don't use Cloudflare Neurons
         working-directory: p
-        env: {CF_ACCOUNT_ID: "${{ secrets.CF_ACCOUNT_ID }}", CF_API_TOKEN: "${{ secrets.CF_API_TOKEN }}", UPLOAD_POST_USER: "untold-fortunes"}
+        env: {GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY }}", GEMINI_API_KEY_2: "${{ secrets.GEMINI_API_KEY_2 }}"}
         run: |
+          mkdir -p out
           python - <<'PY'
-          import json, random, sys
-          from pathlib import Path
-          from PIL import Image
-          spec = json.load(open("specs/untold-fortunes/charles_ponzi.json")); w = Path("/tmp/wt")
-          for d in ("voice", "img", "clips"): (w / d).mkdir(parents=True, exist_ok=True)
-          json.dump([{"i": i, "dur": max(3, len(s["t"].split()) / 2.6)} for i, s in enumerate(spec["segments"])], open(w / "voice/timings.json", "w"))
-          r = random.Random(1)
-          for i in r.sample(range(len(spec["segments"])), 17):
-              Image.new("RGB", (64, 36), (i * 3 % 255, 80, 90)).save(w / f"img/img_{i:02d}_0.jpg")
-          json.dump([], open(w / "img/credits.json", "w"))
-          json.dump(spec, open("/tmp/spec.json", "w"))
+          import base64, json, os, time, urllib.parse, urllib.request
+          P = ("A 1920s Boston post office counter with stacks of postal reply coupons and a brass lamp, wide cinematic establishing "
+               "shot, traditional oil painting, visible brushstrokes, muted greens, browns and gold, no text, no letters, no faces, not 3d")
+          # 1) Gemini image models on the free keys
+          for key_name in ("GEMINI_API_KEY", "GEMINI_API_KEY_2"):
+              k = os.environ.get(key_name, "")
+              if not k: continue
+              try:
+                  ms = json.loads(urllib.request.urlopen(f"https://generativelanguage.googleapis.com/v1beta/models?key={k}&pageSize=200", timeout=30).read())
+                  img_models = [m["name"] for m in ms.get("models", []) if "image" in m["name"] or "imagen" in m["name"]]
+                  print(key_name, "image models:", img_models)
+              except Exception as e:
+                  print(key_name, "list failed", str(e)[:120]); img_models = []
+              for m in [x for x in img_models if "flash" in x and "image" in x][:2]:
+                  body = {"contents": [{"parts": [{"text": P}]}], "generationConfig": {"responseModalities": ["IMAGE"]}}
+                  t = time.time()
+                  try:
+                      r = json.loads(urllib.request.urlopen(urllib.request.Request(
+                          f"https://generativelanguage.googleapis.com/v1beta/{m}:generateContent?key={k}", data=json.dumps(body).encode(),
+                          headers={"Content-Type": "application/json"}), timeout=120).read())
+                      parts = r["candidates"][0]["content"]["parts"]
+                      img = next(p["inlineData"]["data"] for p in parts if "inlineData" in p)
+                      open(f"out/gemini_{m.split('/')[-1]}.png", "wb").write(base64.b64decode(img)); print("  ", m, "OK", round(time.time() - t, 1), "s")
+                  except urllib.error.HTTPError as e:
+                      print("  ", m, "FAILED", e.code, e.read()[:250])
+                  except Exception as e:
+                      print("  ", m, "FAILED", str(e)[:200])
+              break
+          # 2) Pollinations (free FLUX, no key)
+          for n in range(3):
+              t = time.time()
+              u = "https://image.pollinations.ai/prompt/" + urllib.parse.quote(P) + f"?width=1344&height=768&model=flux&nologo=true&seed={n}"
+              try:
+                  b = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "faceless-pipeline/1.0"}), timeout=120).read()
+                  open(f"out/pollinations_{n}.jpg", "wb").write(b); print("pollinations", n, "OK", len(b), "bytes", round(time.time() - t, 1), "s")
+              except urllib.error.HTTPError as e:
+                  print("pollinations", n, "FAILED", e.code, e.read()[:200])
+              except Exception as e:
+                  print("pollinations", n, "FAILED", str(e)[:200])
           PY
-          AI_MAX=4 python pipeline/aiillus.py /tmp/spec.json /tmp/wt; echo "exit $?"; cat /tmp/wt/ai_illus.json; ls -la /tmp/wt/img | head; mkdir -p out; cp /tmp/wt/img/*ai*.jpg out/ 2>/dev/null || true
       - name: Save a comparison sheet to the private repo (renders/_aitest/)
         working-directory: p
         run: |
