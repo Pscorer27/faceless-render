@@ -1,0 +1,46 @@
+name: aiillustest
+# Manual test of pipeline/aiillus.py (Dec 26): which text-to-image models the Cloudflare account has, prompts for four
+# real narration lines, and the painted illustrations themselves (uploaded as an artifact to look at).
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q pillow
+      - name: Generate
+        working-directory: p
+        env: {CF_ACCOUNT_ID: "${{ secrets.CF_ACCOUNT_ID }}", CF_API_TOKEN: "${{ secrets.CF_API_TOKEN }}", UPLOAD_POST_USER: "space-science"}
+        run: |
+          python - <<'PY'
+          import json, sys, time; sys.path.insert(0, "pipeline"); import cfvision, aiillus
+          acct, tok = cfvision._creds()
+          if not acct: sys.exit("secrets missing")
+          d = cfvision._get(f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/models/search?per_page=100&task=Text-to-Image", tok)
+          print("text-to-image models:", [m.get("name") for m in d.get("result") or []])
+          spec = json.load(open("specs/space-science/kola_borehole.json"))
+          spec2 = json.load(open("specs/untold-history/edmund_fitzgerald.json"))
+          lines = [3, 8]
+          pr = aiillus.write_prompts(acct, tok, spec, lines)
+          pr2 = aiillus.write_prompts(acct, tok, spec2, [4, 10])
+          import os; os.makedirs("out", exist_ok=True)
+          jobs = [("kola", i, spec["segments"][i]["t"], pr[i], "space-science") for i in lines] + \
+                 [("fitz", i, spec2["segments"][i]["t"], pr2[i], "untold-history") for i in [4, 10]]
+          for name, i, said, p, ch in jobs:
+              full = p + ". " + aiillus.SUFFIX.format(pal=aiillus.STYLE[ch])
+              print(f"\n{name} line {i}: {said}\n  prompt: {p}")
+              for m in aiillus.IMG_MODELS[:2]:
+                  t = time.time()
+                  try:
+                      aiillus.to_wide_jpeg(aiillus.gen(acct, tok, m, full, 7), f"out/{name}_{i}_{m.split('/')[-1]}.jpg")
+                      print(f"  {m}: ok in {time.time() - t:.1f}s")
+                  except Exception as e:
+                      body = e.read()[:200] if hasattr(e, "read") else b""
+                      print(f"  {m}: FAILED {str(e)[:120]} {body!r}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with: {name: illustrations, path: p/out}
