@@ -42,5 +42,21 @@ jobs:
                       body = e.read()[:200] if hasattr(e, "read") else b""
                       print(f"  {m}: FAILED {str(e)[:120]} {body!r}")
           PY
-      - uses: actions/upload-artifact@v4
-        with: {name: illustrations, path: p/out}
+      - name: Save a comparison sheet to the private repo (renders/_aitest/)
+        working-directory: p
+        run: |
+          python - <<'PY'
+          from PIL import Image, ImageDraw
+          import glob
+          rows = ["kola_3", "kola_8", "fitz_4", "fitz_10"]; cols = ["flux-2-klein-4b", "lucid-origin", "phoenix-1.0", "flux-1-schnell"]
+          W, H = 480, 270; sheet = Image.new("RGB", (W * 4, H * 4 + 20), "white"); d = ImageDraw.Draw(sheet)
+          for c, m in enumerate(cols): d.text((c * W + 5, 3), m, fill="black")
+          for r, n in enumerate(rows):
+              for c, m in enumerate(cols):
+                  f = glob.glob(f"out/{n}_{m}.jpg")
+                  if f: sheet.paste(Image.open(f[0]).resize((W, H)), (c * W, 20 + r * H))
+          import os; os.makedirs("renders/_aitest", exist_ok=True); sheet.save("renders/_aitest/sheet.jpg", quality=85)
+          PY
+          cp out/*.jpg renders/_aitest/ 2>/dev/null || true
+          git config user.name render-bot; git config user.email render-bot@users.noreply.github.com
+          git add renders/_aitest && git commit -qm "aiillustest sheet [skip ci]" && git pull -q --rebase && git push -q
