@@ -1,0 +1,42 @@
+name: cliptest
+# Manual: turn fetched sections (release "fetch" in the private repo) into 9:16 test clips with clipping/make_clip.py,
+# and put them on the private repo's "cliptest" release. Test clips only: nothing is posted.
+on:
+  workflow_dispatch:
+    inputs:
+      items:
+        description: 'JSON list: [{"asset": "<job>.s1.mp4", "auto": 60, "context": "..."}]'
+        required: true
+jobs:
+  clips:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null && pip install -q opencv-python-headless numpy
+      - name: Make clips
+        working-directory: p
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          ITEMS: ${{ inputs.items }}
+        run: |
+          mkdir -p in out
+          gh release view cliptest -R Pscorer27/faceless-pipeline >/dev/null 2>&1 || gh release create cliptest -R Pscorer27/faceless-pipeline --title "Test clips (not posted)" --notes "Private test clips"
+          python3 - <<'PY'
+          import json, os, subprocess
+          items = json.loads(os.environ["ITEMS"])
+          for it in items:
+              a = it["asset"]
+              subprocess.run(["gh", "release", "download", "fetch", "-R", "Pscorer27/faceless-pipeline", "-p", a, "-D", "in", "--clobber"], check=True)
+              out = "out/" + a.replace(".mp4", "_clip.mp4")
+              cmd = ["python3", "clipping/make_clip.py", "in/" + a, out, "--context", it.get("context", "")]
+              if it.get("auto"): cmd += ["--auto", str(it["auto"])]
+              if it.get("title") is not None: cmd += ["--title", it["title"]]
+              r = subprocess.run(cmd, capture_output=True, text=True); print(r.stdout[-1500:], r.stderr[-800:])
+          PY
+          ls -la out
+          gh release upload cliptest -R Pscorer27/faceless-pipeline out/* --clobber
