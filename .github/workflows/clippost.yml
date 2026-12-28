@@ -19,6 +19,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
           UPLOAD_POST_KEY: ${{ secrets.UPLOAD_POST_KEY }}
+          EMAIL_USER: ${{ secrets.EMAIL_USER }}
+          EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
         run: python3 clipping/post.py run > post.log 2>&1; s=$?; grep -c "^PLAN\|^SEND\|^STATUS\|^HOLD" post.log || true; exit $s
       - name: Save state
         if: always()
