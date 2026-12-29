@@ -1,0 +1,54 @@
+name: clipaudit
+# Dec 29: tests the clipping lane on the real runner without posting anything.
+on: {workflow_dispatch: }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null && pip install -q opencv-python-headless numpy requests
+      - name: Audit
+        working-directory: p
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          UPLOAD_POST_KEY: ${{ secrets.UPLOAD_POST_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+        run: |
+          mkdir -p clipping/state/audit; L=clipping/state/audit/log.txt; date -u > $L
+          python3 clipping/post.py selftest >> $L 2>&1 || true
+          python3 - >> $L 2>&1 <<'PY' || true
+          import sys, subprocess, json
+          sys.path.insert(0, 'clipping')
+          import checkclip
+          from digest import download
+          camp = {c['id']: c for c in json.load(open('clipping/campaigns.json'))['campaigns']}['threadguy']
+          bad = 'w20261227-threadguy-tjPQcwpnKzc-cut-s2.mp4'
+          download('clips', bad, '/tmp'); print('OLD BAD CLIP', checkclip.vision(checkclip.frames_sheet('/tmp/' + bad)[0], 'ThreadGuy'))
+          src = 'w20261227-threadguy-tjPQcwpnKzc-cut.s2.mp4'
+          download('fetch', src, '/tmp')
+          r = subprocess.run([sys.executable, 'clipping/make_clip.py', '/tmp/' + src, '/tmp/new.mp4', '--start', '12', '--end', '72', '--layout', 'face', '--zoom', str(camp['zoom']), '--crop-y', str(camp['crop_y']), '--context', camp['context']], capture_output=True, text=True)
+          print(r.stdout[-700:], r.stderr[-300:])
+          sh = checkclip.frames_sheet('/tmp/new.mp4')[0]; open('clipping/state/audit/new_stream.jpg', 'wb').write(sh)
+          print('NEW FRAMING', checkclip.vision(sh, 'ThreadGuy'))
+          PY
+          python3 clipping/pipeline.py make >> $L 2>&1 || true
+          python3 - <<'PY' || true
+          import sys, json
+          sys.path.insert(0, 'clipping')
+          import checkclip
+          from digest import download
+          for c in json.load(open('clipping/clips/index.json'))['clips']:
+              if c['video_id'] == 'v1kvN2ky1vU':
+                  download('clips', c['file'], '/tmp'); open(f"clipping/state/audit/{c['id']}.jpg", 'wb').write(checkclip.frames_sheet('/tmp/' + c['file'])[0])
+          PY
+      - name: Save
+        if: always()
+        working-directory: p
+        run: |
+          git config user.name render-bot; git config user.email render-bot@users.noreply.github.com
+          git add -A clipping/state clipping/clips; git commit -qm "clipaudit [skip ci]" || exit 0
+          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; git rebase --abort 2>/dev/null; sleep 5; done; exit 1

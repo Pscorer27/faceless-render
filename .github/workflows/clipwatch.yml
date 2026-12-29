@@ -31,4 +31,4 @@ jobs:
           for d in clipping/state clipping/clips clipping/fetch/queue; do [ -e "$d" ] && git add -A "$d"; done; true   # one missing folder must not stop the rest (Dec 27)
           git diff --cached --quiet && exit 0
           git commit -qm "clipwatch $(date -u +%FT%H:%MZ) [skip ci]"
-          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+          for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && exit 0; git rebase --abort 2>/dev/null; sleep $((i*5)); done; echo "state was NOT saved"; exit 1

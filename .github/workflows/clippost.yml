@@ -22,7 +22,7 @@ jobs:
           EMAIL_USER: ${{ secrets.EMAIL_USER }}
           EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
-        run: python3 clipping/post.py run > post.log 2>&1; s=$?; grep -c "^PLAN\|^SEND\|^STATUS\|^HOLD" post.log || true; exit $s
+        run: s=0; python3 clipping/post.py run > post.log 2>&1 || s=$?; grep -c "^PLAN\|^SEND\|^STATUS\|^HOLD" post.log || true; exit $s
       - name: Save state
         if: always()
         working-directory: p
@@ -32,4 +32,4 @@ jobs:
           git add -A clipping/state clipping/clips
           git diff --cached --quiet && exit 0
           git commit -qm "clippost $(date -u +%FT%H:%MZ) [skip ci]"
-          for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+          for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && exit 0; git rebase --abort 2>/dev/null; sleep $((i*5)); done; echo "state was NOT saved"; exit 1
