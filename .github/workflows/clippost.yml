@@ -5,6 +5,8 @@ name: clippost
 on:
   schedule: [{cron: "37 * * * *"}]
   workflow_dispatch:
+    inputs:
+      mode: {type: choice, options: [run, now], default: run, description: 'now = post the next approved clip at once (laptop task only)'}
 concurrency: {group: clippost, cancel-in-progress: false}
 jobs:
   run:
@@ -19,10 +21,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
           UPLOAD_POST_KEY: ${{ secrets.UPLOAD_POST_KEY }}
+          MODE: ${{ inputs.mode || 'run' }}
           EMAIL_USER: ${{ secrets.EMAIL_USER }}
           EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
-        run: s=0; python3 clipping/post.py run > post.log 2>&1 || s=$?; grep -c "^PLAN\|^SEND\|^STATUS\|^HOLD" post.log || true; exit $s
+        run: s=0; python3 clipping/post.py "$MODE" > post.log 2>&1 || s=$?; grep -c "^PLAN\|^SEND\|^STATUS\|^HOLD\|^NOW" post.log || true; exit $s
       - name: Save state
         if: always()
         working-directory: p
