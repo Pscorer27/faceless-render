@@ -29,6 +29,7 @@ jobs:
         run: |
           mkdir -p clipping/state/logs && cp post.log "clipping/state/logs/post_$(date -u +%F).log.tmp" 2>/dev/null; cat clipping/state/logs/post_*.log.tmp >> "clipping/state/logs/post_$(date -u +%F).log" 2>/dev/null; rm -f clipping/state/logs/*.tmp
           git config user.name render-bot; git config user.email render-bot@users.noreply.github.com
+          git config merge.clipindex.driver "python3 clipping/merge_index.py %O %A %B"
           git add -A clipping/state clipping/clips
           git diff --cached --quiet && exit 0
           git commit -qm "clippost $(date -u +%FT%H:%MZ) [skip ci]"

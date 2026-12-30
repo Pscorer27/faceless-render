@@ -28,6 +28,7 @@ jobs:
         working-directory: p
         run: |
           git config user.name render-bot; git config user.email render-bot@users.noreply.github.com
+          git config merge.clipindex.driver "python3 clipping/merge_index.py %O %A %B"
           for d in clipping/state clipping/clips clipping/fetch/queue; do [ -e "$d" ] && git add -A "$d"; done; true   # one missing folder must not stop the rest (Dec 27)
           git diff --cached --quiet && exit 0
           git commit -qm "clipwatch $(date -u +%FT%H:%MZ) [skip ci]"
