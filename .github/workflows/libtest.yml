@@ -1,0 +1,23 @@
+name: libtest
+# Checks that a campaign's supplied footage downloads (Dec 30). Prints no addresses.
+on: {workflow_dispatch: {}}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - working-directory: p
+        run: |
+          python3 - <<'PY'
+          import json,subprocess,re
+          f=json.load(open('clipping/library/jordanwelch.json'))['files']
+          s=lambda t:re.sub(r'https?://\S+','<url>',re.sub(r'rlkey=[^&\s"]+','rlkey=X',t))
+          small=[x for x in f if x['id']=='n7sL4TwvY4s'][0]
+          for x in (small,f[0]):
+              r=subprocess.run(['curl','-sSL','-c','/tmp/j','-b','/tmp/j','--max-time','90','-r','0-2000000','-D','/tmp/h','-o','/tmp/o','-w','%{http_code} %{content_type} %{size_download} redirects=%{num_redirects}',x['url']],capture_output=True,text=True)
+              print(x['id'],r.stdout,s(r.stderr))
+              print([l.split(':')[0]+':'+s(l.split(':',1)[1])[:60] for l in open('/tmp/h').read().splitlines() if re.match('(content-type|content-length|content-disposition|content-range|location|x-dropbox)',l,re.I)])
+              b=open('/tmp/o','rb').read(); print(b[:16], s(re.sub(r'<[^>]+>',' ',re.sub(r'(?s)<(script|style).*?</\1>','',b[:60000].decode('utf8','ignore'))))[:300].split() if b[:1]==b'<' else '')
+          PY
