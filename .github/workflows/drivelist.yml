@@ -1,0 +1,21 @@
+name: drivelist
+# Lists a campaign's public Drive folder into the private repo (Dec 31). Prints no addresses.
+on:
+  workflow_dispatch:
+    inputs:
+      folders: {type: string, required: true, description: 'name=folderid,name=folderid'}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: Pscorer27/faceless-pipeline, token: "${{ secrets.PRIVATE_REPO_TOKEN }}", path: p}
+      - run: pip install -q gdown && (which ffprobe || sudo apt-get install -y -qq ffmpeg)
+      - working-directory: p
+        env: {F: "${{ inputs.folders }}"}
+        run: |
+          IFS=, ; for x in $F; do python3 clipping/drive.py list "${x%%=*}" "${x#*=}"; done
+          git config user.name render-bot; git config user.email render-bot@users.noreply.github.com
+          git add clipping/library/lists && git diff --cached --quiet || git commit -qm "drive lists [skip ci]"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; sleep 5; done; exit 1
